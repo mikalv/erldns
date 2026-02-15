@@ -47,15 +47,18 @@ init(_Args) ->
   {ok, #state{}}.
 
 % Process a TCP request. Does not truncate the response.
+% AXFR queries are intercepted here and handled directly by erldns_axfr,
+% which sends the full zone transfer response on the socket.
 handle_call({process, DecodedMessage, Socket, {tcp, Address}}, _From, State) ->
-  % Uncomment this and the function implementation to simulate a timeout when
-  % querying www.example.com with the test zones
-  % simulate_timeout(DecodedMessage),  
-  
-  Response = erldns_handler:handle(DecodedMessage, {tcp, Address}),
-  EncodedMessage = erldns_encoder:encode_message(Response),
-  send_tcp_message(Socket, EncodedMessage),
-  {reply, ok, State}; 
+  case erldns_axfr:is_axfr_query(DecodedMessage) of
+    {true, Qname} ->
+      erldns_axfr:handle_axfr(DecodedMessage, Qname, Socket, Address);
+    false ->
+      Response = erldns_handler:handle(DecodedMessage, {tcp, Address}),
+      EncodedMessage = erldns_encoder:encode_message(Response),
+      send_tcp_message(Socket, EncodedMessage)
+  end,
+  {reply, ok, State};
 
 % Process a UDP request. May truncate the response.
 handle_call({process, DecodedMessage, Socket, Port, {udp, Host}}, _From, State) ->
