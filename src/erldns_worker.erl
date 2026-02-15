@@ -20,6 +20,7 @@
 
 -define(DEFAULT_UDP_PROCESS_TIMEOUT, 500).
 -define(DEFAULT_TCP_PROCESS_TIMEOUT, 1000).
+-define(AXFR_TCP_PROCESS_TIMEOUT, 30000).
 
 -behaviour(gen_server).
 
@@ -111,7 +112,11 @@ handle_tcp_dns_query(Socket, BadPacket, _) ->
 handle_decoded_tcp_message(DecodedMessage, Socket, Address, {WorkerProcessSup, {WorkerProcessId, WorkerProcessPid, _, _}}) ->
   case DecodedMessage#dns_message.qr of
     false ->
-      try gen_server:call(WorkerProcessPid, {process, DecodedMessage, Socket, {tcp, Address}}, _Timeout = ?DEFAULT_TCP_PROCESS_TIMEOUT) of
+      Timeout = case erldns_axfr:is_axfr_query(DecodedMessage) of
+        {true, _} -> ?AXFR_TCP_PROCESS_TIMEOUT;
+        false -> ?DEFAULT_TCP_PROCESS_TIMEOUT
+      end,
+      try gen_server:call(WorkerProcessPid, {process, DecodedMessage, Socket, {tcp, Address}}, Timeout) of
         _ -> ok
       catch
         exit:{timeout, _} ->
